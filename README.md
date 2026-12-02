@@ -9,7 +9,20 @@ A plain, Chrome-offline-dinosaur-styled, **100% client-side offline web applicat
 
 ---
 
-## Quick Start
+## Deploy on GitHub Pages (Recommended)
+
+This app is 100% static (all files are under 4 MB — no Git LFS or build step needed) and includes `.nojekyll`:
+
+1. Create a new repository on [github.com](https://github.com/new) (e.g., `pdf-context-splitter`).
+2. Extract **`PDF_Context_Splitter_WebApp_Source.zip`** and upload all files/folders (keeping `index.html` at the repository root and the `vendor/` folder intact) via **Add file → Upload files** (or `git push`).
+3. Go to **Settings → Pages**:
+   - **Source:** `Deploy from a branch`
+   - **Branch:** `main` / `/ (root)` → click **Save**.
+4. Your app will be live in ~1 minute at `https://<your-username>.github.io/<your-repo>/` with full HTTPS, PDF.js Web Workers, local WASM OCR, and zero watermarks.
+
+---
+
+## Quick Start (Local)
 
 ### Option 1 — Open Directly (Zero Setup)
 1. Unzip the archive to any folder.
