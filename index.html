@@ -104,63 +104,60 @@
       </div>
     </section>
 
-    <section class="panel" aria-labelledby="preview-caption">
-      <div class="panel-head">
-        <h2 id="preview-caption" class="section-title">3. Split Preview</h2>
-        <div class="toolbar">
-          <button id="btn-reanalyze" type="button" class="btn" disabled>Re-analyze</button>
-          <button id="btn-download-zip" type="button" class="btn btn-primary" disabled>Download All (ZIP)</button>
+    <div id="workspace-split" class="workspace-split">
+      <section class="panel split-col" aria-labelledby="preview-caption">
+        <div class="panel-head">
+          <h2 id="preview-caption" class="section-title">3. Split Preview</h2>
+          <div class="toolbar">
+            <button id="btn-reanalyze" type="button" class="btn" disabled>Re-analyze</button>
+            <button id="btn-download-zip" type="button" class="btn btn-primary" disabled>Download All (ZIP)</button>
+          </div>
         </div>
-      </div>
 
-      <p id="status-line" class="status-line" role="status" aria-live="polite">
-        READY — Upload a PDF to analyze locally (nothing is sent to any server).
-      </p>
+        <p id="status-line" class="status-line" role="status" aria-live="polite">
+          READY — Upload a PDF to analyze locally (nothing is sent to any server).
+        </p>
 
-      <div tabindex="0" role="region" aria-labelledby="preview-caption" class="table-wrapper">
-        <table id="preview-table">
-          <caption class="sr-only">Detected PDF split segments and editable output filenames</caption>
-          <thead>
-            <tr>
-              <th scope="col">#</th>
-              <th scope="col">Pages</th>
-              <th scope="col">Detected Headline</th>
-              <th scope="col">Output Filename</th>
-              <th scope="col">Autograph Signals</th>
-              <th scope="col">Actions</th>
-            </tr>
-          </thead>
-          <tbody id="preview-body">
-            <tr class="empty-row">
-              <td colspan="6">No PDF loaded yet.</td>
-            </tr>
-          </tbody>
-        </table>
-      </div>
-    </section>
-
-    <section id="viewer-section" class="panel" aria-labelledby="viewer-heading">
-      <div class="panel-head">
-        <div>
-          <h2 id="viewer-heading" class="section-title">4. PDF Preview</h2>
-          <p id="viewer-meta" class="subtitle">Select any split row above to preview its pages.</p>
+        <div tabindex="0" role="region" aria-labelledby="preview-caption" class="table-wrapper">
+          <table id="preview-table">
+            <caption class="sr-only">Detected PDF split segments and editable output filenames</caption>
+            <thead>
+              <tr>
+                <th scope="col">#</th>
+                <th scope="col">Pages</th>
+                <th scope="col">Detected Headline</th>
+                <th scope="col">Output Filename</th>
+                <th scope="col">Autograph Signals</th>
+                <th scope="col">Actions</th>
+              </tr>
+            </thead>
+            <tbody id="preview-body">
+              <tr class="empty-row">
+                <td colspan="6">No PDF loaded yet.</td>
+              </tr>
+            </tbody>
+          </table>
         </div>
-        <div class="toolbar">
-          <button id="btn-prev-page" type="button" class="btn btn-small" disabled aria-label="Previous page">&larr; Prev</button>
-          <span id="viewer-page-info" class="page-counter" aria-live="polite">0 / 0</span>
-          <button id="btn-next-page" type="button" class="btn btn-small" disabled aria-label="Next page">Next &rarr;</button>
-          <button id="btn-zoom-out" type="button" class="btn btn-small" disabled aria-label="Zoom out">-</button>
-          <button id="btn-zoom-fit" type="button" class="btn btn-small" disabled>Fit</button>
-          <button id="btn-zoom-in" type="button" class="btn btn-small" disabled aria-label="Zoom in">+</button>
-          <button id="btn-viewer-dl" type="button" class="btn btn-small btn-primary" disabled>Download PDF</button>
-        </div>
-      </div>
+      </section>
 
-      <div id="pdf-stage" class="pdf-stage" tabindex="0" role="region" aria-label="Selected PDF page preview">
-        <p id="viewer-empty" class="viewer-empty">No document selected.</p>
-        <canvas id="pdf-canvas" class="pdf-canvas" hidden></canvas>
-      </div>
-    </section>
+      <section id="viewer-section" class="panel viewer-col" aria-labelledby="viewer-heading" hidden>
+        <div class="panel-head">
+          <div class="viewer-title-wrap">
+            <h2 id="viewer-heading" class="section-title">4. PDF Preview</h2>
+            <p id="viewer-meta" class="subtitle"></p>
+          </div>
+          <div class="toolbar">
+            <button id="btn-zoom-out" type="button" class="btn btn-small" disabled aria-label="Zoom out">-</button>
+            <button id="btn-zoom-fit" type="button" class="btn btn-small" disabled>Fit</button>
+            <button id="btn-zoom-in" type="button" class="btn btn-small" disabled aria-label="Zoom in">+</button>
+            <button id="btn-viewer-dl" type="button" class="btn btn-small btn-primary" disabled>Download PDF</button>
+            <button id="btn-viewer-close" type="button" class="btn btn-small" aria-label="Close PDF preview">&times; Close</button>
+          </div>
+        </div>
+
+        <div id="pdf-stage" class="pdf-stage" tabindex="0" role="region" aria-label="Scrollable selected PDF pages"></div>
+      </section>
+    </div>
 
     <footer class="dino-footer">
       <span>NO INTERNET REQUIRED · 100% CLIENT-SIDE · ZERO WATERMARKS</span>

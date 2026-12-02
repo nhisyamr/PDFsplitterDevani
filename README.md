@@ -44,7 +44,7 @@ Running over `http://localhost` enables PDF.js Web Workers for faster multi-page
    - **3-Layer prevention loops** *(default: ON)*: Enables full false-positive protection.
    - Click **Re-analyze** after changing rules.
 3. **Review, Preview & Fine-Tune:**
-   - Click any row (or its **`View`** button) to render and browse that split PDF's pages directly in the built-in **4. PDF Preview** panel (`← Prev` / `Next →`, keyboard arrow keys, `Zoom - / Fit / +`).
+   - Click any row (or its **`View`** button) to open **`4. PDF Preview`** side-by-side (`3. Split Preview | 4. PDF Preview`) with **all pages rendered vertically in one continuous scrollable view** (plus `Zoom - / Fit / +`, `Download PDF`, and `× Close`).
    - Edit any output filename directly in the **Output Filename** input box.
    - Click **`Merge ↓`** on any row to combine it with the next document and automatically renumber remaining files.
 4. **Export:**

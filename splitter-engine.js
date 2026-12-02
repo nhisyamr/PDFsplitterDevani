@@ -994,18 +994,34 @@
     return { totalPages, segments, pagesWithoutText, ocrUsedPages, ocrWarning };
   }
 
+  function copyCleanMetadata(srcDoc, outDoc) {
+    const { PDFName } = global.PDFLib;
+    try {
+      const infoDict = outDoc.getInfoDict();
+      // Remove default pdf-lib branding completely
+      infoDict.delete(PDFName.of("Producer"));
+      infoDict.delete(PDFName.of("Creator"));
+
+      const title = srcDoc.getTitle();
+      const author = srcDoc.getAuthor();
+      const subject = srcDoc.getSubject();
+      const creator = srcDoc.getCreator();
+      const producer = srcDoc.getProducer();
+
+      if (title) outDoc.setTitle(title);
+      if (author) outDoc.setAuthor(author);
+      if (subject) outDoc.setSubject(subject);
+      if (creator && !/pdf-lib/i.test(creator)) outDoc.setCreator(creator);
+      if (producer && !/pdf-lib/i.test(producer)) outDoc.setProducer(producer);
+    } catch (_) {}
+  }
+
   async function extractSegmentPdfBytes(srcUint8Array, startPage, endPage) {
     const { PDFDocument } = global.PDFLib;
-    const srcDoc = await PDFDocument.load(srcUint8Array, { ignoreEncryption: true });
-    const outDoc = await PDFDocument.create();
+    const srcDoc = await PDFDocument.load(srcUint8Array, { ignoreEncryption: true, updateMetadata: false });
+    const outDoc = await PDFDocument.create({ updateMetadata: false });
 
-    // Preserve original metadata cleanly; strictly zero watermarks
-    try {
-      if (srcDoc.getTitle()) outDoc.setTitle(srcDoc.getTitle());
-      if (srcDoc.getAuthor()) outDoc.setAuthor(srcDoc.getAuthor());
-      if (srcDoc.getSubject()) outDoc.setSubject(srcDoc.getSubject());
-      if (srcDoc.getCreator()) outDoc.setCreator(srcDoc.getCreator());
-    } catch (_) {}
+    copyCleanMetadata(srcDoc, outDoc);
 
     const indices = [];
     for (let p = startPage - 1; p <= endPage - 1 && p < srcDoc.getPageCount(); p++) {
@@ -1019,17 +1035,12 @@
   async function buildAllSplitZip(srcUint8Array, segments, onProgress) {
     const zipMap = {};
     const { PDFDocument } = global.PDFLib;
-    const srcDoc = await PDFDocument.load(srcUint8Array, { ignoreEncryption: true });
+    const srcDoc = await PDFDocument.load(srcUint8Array, { ignoreEncryption: true, updateMetadata: false });
 
     for (let i = 0; i < segments.length; i++) {
       const seg = segments[i];
-      const outDoc = await PDFDocument.create();
-      try {
-        if (srcDoc.getTitle()) outDoc.setTitle(srcDoc.getTitle());
-        if (srcDoc.getAuthor()) outDoc.setAuthor(srcDoc.getAuthor());
-        if (srcDoc.getSubject()) outDoc.setSubject(srcDoc.getSubject());
-        if (srcDoc.getCreator()) outDoc.setCreator(srcDoc.getCreator());
-      } catch (_) {}
+      const outDoc = await PDFDocument.create({ updateMetadata: false });
+      copyCleanMetadata(srcDoc, outDoc);
 
       const indices = [];
       for (let p = seg.startPage - 1; p <= seg.endPage - 1 && p < srcDoc.getPageCount(); p++) {

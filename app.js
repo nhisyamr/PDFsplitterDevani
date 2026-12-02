@@ -23,19 +23,16 @@
     statusLine: document.getElementById("status-line"),
     previewBody: document.getElementById("preview-body"),
     docCounter: document.getElementById("doc-counter"),
-    // Inline PDF preview elements
+    // Side-by-side PDF preview panel (opens when a split PDF is clicked)
+    workspaceSplit: document.getElementById("workspace-split"),
     viewerSection: document.getElementById("viewer-section"),
     viewerMeta: document.getElementById("viewer-meta"),
-    viewerPageInfo: document.getElementById("viewer-page-info"),
-    viewerEmpty: document.getElementById("viewer-empty"),
     pdfStage: document.getElementById("pdf-stage"),
-    pdfCanvas: document.getElementById("pdf-canvas"),
-    btnPrevPage: document.getElementById("btn-prev-page"),
-    btnNextPage: document.getElementById("btn-next-page"),
     btnZoomOut: document.getElementById("btn-zoom-out"),
     btnZoomFit: document.getElementById("btn-zoom-fit"),
     btnZoomIn: document.getElementById("btn-zoom-in"),
-    btnViewerDl: document.getElementById("btn-viewer-dl")
+    btnViewerDl: document.getElementById("btn-viewer-dl"),
+    btnViewerClose: document.getElementById("btn-viewer-close")
   };
 
   let currentFileName = "";
@@ -43,9 +40,9 @@
   let currentPdfDoc = null;
   let currentAnalysis = null;
   let selectedSegIdx = -1;
-  let currentViewPage = 1; // 1-based page number in source PDF
   let zoomMode = "fit"; // "fit" or numeric scale (e.g. 1.0, 1.25)
-  let activeRenderTask = null;
+  let renderGeneration = 0;
+  let activeRenderTasks = [];
   let busy = false;
 
   function readOptions() {
@@ -83,9 +80,7 @@
     els.docCounter.textContent = String(count).padStart(3, "0");
 
     const seg = getSelectedSegment();
-    const canView = Boolean(seg && currentPdfDoc);
-    els.btnPrevPage.disabled = !canView || currentViewPage <= seg.startPage;
-    els.btnNextPage.disabled = !canView || currentViewPage >= seg.endPage;
+    const canView = Boolean(seg && currentPdfDoc && !els.viewerSection.hidden);
     els.btnZoomOut.disabled = !canView;
     els.btnZoomFit.disabled = !canView;
     els.btnZoomIn.disabled = !canView;
@@ -121,91 +116,112 @@
     }
   }
 
-  function clearPreviewCanvas() {
-    if (activeRenderTask) {
-      try { activeRenderTask.cancel(); } catch (_) {}
-      activeRenderTask = null;
+  function cancelActiveRenders() {
+    renderGeneration++;
+    for (const task of activeRenderTasks) {
+      try { task.cancel(); } catch (_) {}
     }
-    els.pdfCanvas.hidden = true;
-    els.pdfCanvas.width = 0;
-    els.pdfCanvas.height = 0;
-    els.viewerEmpty.hidden = false;
-    els.viewerEmpty.textContent = "No document selected.";
-    els.viewerMeta.textContent = "Select any split row above to preview its pages.";
-    els.viewerPageInfo.textContent = "0 / 0";
+    activeRenderTasks = [];
   }
 
-  async function renderSelectedPage() {
+  function closePreviewPanel() {
+    cancelActiveRenders();
+    selectedSegIdx = -1;
+    els.viewerSection.hidden = true;
+    els.workspaceSplit.classList.remove("has-preview");
+    els.pdfStage.textContent = "";
+    els.viewerMeta.textContent = "";
+    const rows = els.previewBody.querySelectorAll("tr");
+    rows.forEach((r) => r.classList.remove("is-selected"));
+    updateControls();
+  }
+
+  async function renderAllSelectedPages() {
     const seg = getSelectedSegment();
     if (!seg || !currentPdfDoc) {
-      clearPreviewCanvas();
-      updateControls();
+      closePreviewPanel();
       return;
     }
 
-    if (currentViewPage < seg.startPage) currentViewPage = seg.startPage;
-    if (currentViewPage > seg.endPage) currentViewPage = seg.endPage;
+    cancelActiveRenders();
+    const myGen = renderGeneration;
 
-    const segPageCount = seg.endPage - seg.startPage + 1;
-    const localPageNum = currentViewPage - seg.startPage + 1;
-    els.viewerMeta.textContent = `${seg.proposedFilename} (Source PDF p.${seg.startPage}${seg.startPage === seg.endPage ? "" : "-" + seg.endPage})`;
-    els.viewerPageInfo.textContent = `${localPageNum} / ${segPageCount} (p.${currentViewPage})`;
+    // Show side-by-side preview panel before measuring stage width
+    els.viewerSection.hidden = false;
+    els.workspaceSplit.classList.add("has-preview");
+
+    const totalSegPages = seg.endPage - seg.startPage + 1;
+    const rangeLabel = seg.startPage === seg.endPage ? `p.${seg.startPage}` : `p.${seg.startPage}-${seg.endPage}`;
+    els.viewerMeta.textContent = `${seg.proposedFilename} · ${totalSegPages} page${totalSegPages > 1 ? "s" : ""} (${rangeLabel})`;
+    els.pdfStage.textContent = "";
+    els.pdfStage.scrollTop = 0;
     updateControls();
 
-    if (activeRenderTask) {
-      try { activeRenderTask.cancel(); } catch (_) {}
-      activeRenderTask = null;
-    }
+    const dpr = Math.min(window.devicePixelRatio || 1, 2);
+    const stageWidth = Math.max(240, els.pdfStage.clientWidth - 36);
 
-    try {
-      const page = await currentPdfDoc.getPage(currentViewPage);
-      const baseViewport = page.getViewport({ scale: 1.0 });
+    for (let pdfPageNum = seg.startPage; pdfPageNum <= seg.endPage; pdfPageNum++) {
+      if (myGen !== renderGeneration) return;
 
-      let cssScale;
-      if (zoomMode === "fit") {
-        const stageWidth = Math.max(260, els.pdfStage.clientWidth - 36);
-        cssScale = Math.min(1.6, stageWidth / baseViewport.width);
-        els.pdfCanvas.classList.remove("is-zoomed");
-      } else {
-        cssScale = zoomMode;
-        els.pdfCanvas.classList.add("is-zoomed");
+      const localIdx = pdfPageNum - seg.startPage + 1;
+      const block = document.createElement("div");
+      block.className = "pdf-page-block";
+
+      const label = document.createElement("span");
+      label.className = "pdf-page-label";
+      label.textContent = `Page ${localIdx} / ${totalSegPages} (Source p.${pdfPageNum})`;
+      block.appendChild(label);
+
+      const canvas = document.createElement("canvas");
+      canvas.className = "pdf-canvas";
+      block.appendChild(canvas);
+      els.pdfStage.appendChild(block);
+
+      try {
+        const page = await currentPdfDoc.getPage(pdfPageNum);
+        if (myGen !== renderGeneration) return;
+
+        const baseViewport = page.getViewport({ scale: 1.0 });
+        let cssScale;
+        if (zoomMode === "fit") {
+          cssScale = Math.min(1.6, stageWidth / baseViewport.width);
+        } else {
+          cssScale = zoomMode;
+          block.classList.add("is-zoomed");
+          canvas.classList.add("is-zoomed");
+        }
+
+        const renderViewport = page.getViewport({ scale: cssScale * dpr });
+        canvas.width = Math.max(1, Math.floor(renderViewport.width));
+        canvas.height = Math.max(1, Math.floor(renderViewport.height));
+        canvas.style.width = `${Math.floor(baseViewport.width * cssScale)}px`;
+        canvas.style.height = `${Math.floor(baseViewport.height * cssScale)}px`;
+
+        const ctx = canvas.getContext("2d");
+        const task = page.render({ canvasContext: ctx, viewport: renderViewport });
+        activeRenderTasks.push(task);
+        await task.promise;
+      } catch (err) {
+        if (err && err.name === "RenderingCancelledException") return;
+        const errNote = document.createElement("p");
+        errNote.className = "viewer-empty";
+        errNote.textContent = `Could not render page ${pdfPageNum}: ${err.message}`;
+        block.appendChild(errNote);
       }
-
-      const dpr = Math.min(window.devicePixelRatio || 1, 2);
-      const renderViewport = page.getViewport({ scale: cssScale * dpr });
-      const canvas = els.pdfCanvas;
-      const ctx = canvas.getContext("2d");
-
-      canvas.width = Math.max(1, Math.floor(renderViewport.width));
-      canvas.height = Math.max(1, Math.floor(renderViewport.height));
-      canvas.style.width = `${Math.floor(baseViewport.width * cssScale)}px`;
-      canvas.style.height = `${Math.floor(baseViewport.height * cssScale)}px`;
-
-      els.viewerEmpty.hidden = true;
-      canvas.hidden = false;
-
-      const task = page.render({ canvasContext: ctx, viewport: renderViewport });
-      activeRenderTask = task;
-      await task.promise;
-      if (activeRenderTask === task) activeRenderTask = null;
-    } catch (err) {
-      if (err && err.name === "RenderingCancelledException") return;
-      els.viewerEmpty.hidden = false;
-      els.viewerEmpty.textContent = `Preview error: ${err.message}`;
-      els.pdfCanvas.hidden = true;
     }
   }
 
-  function selectSegment(idx, scrollToViewer) {
+  function openSegmentPreview(idx) {
     if (!currentAnalysis || idx < 0 || idx >= currentAnalysis.segments.length) return;
     selectedSegIdx = idx;
-    currentViewPage = currentAnalysis.segments[idx].startPage;
 
     const rows = els.previewBody.querySelectorAll("tr");
     rows.forEach((r, i) => r.classList.toggle("is-selected", i === idx));
 
-    renderSelectedPage();
-    if (scrollToViewer && els.viewerSection) {
+    renderAllSelectedPages();
+
+    // On narrow mobile screens where panels stack vertically, scroll to preview smoothly
+    if (window.innerWidth < 960 && els.viewerSection) {
       els.viewerSection.scrollIntoView({ behavior: "smooth", block: "start" });
     }
   }
@@ -213,7 +229,6 @@
   function renderTable() {
     els.previewBody.textContent = "";
     if (!currentAnalysis || !currentAnalysis.segments.length) {
-      selectedSegIdx = -1;
       const tr = document.createElement("tr");
       tr.className = "empty-row";
       const td = document.createElement("td");
@@ -221,15 +236,13 @@
       td.textContent = currentPdfBytes ? "No segments found." : "No PDF loaded yet.";
       tr.appendChild(td);
       els.previewBody.appendChild(tr);
-      clearPreviewCanvas();
-      updateControls();
+      closePreviewPanel();
       return;
     }
 
     const segments = currentAnalysis.segments;
-    if (selectedSegIdx < 0 || selectedSegIdx >= segments.length) {
-      selectedSegIdx = 0;
-      currentViewPage = segments[0].startPage;
+    if (selectedSegIdx >= segments.length) {
+      closePreviewPanel();
     }
 
     segments.forEach((seg, idx) => {
@@ -238,7 +251,7 @@
 
       tr.addEventListener("click", (e) => {
         if (e.target.closest("input, button")) return;
-        selectSegment(idx, false);
+        openSegmentPreview(idx);
       });
 
       const thIdx = document.createElement("th");
@@ -266,8 +279,10 @@
         if (val) {
           seg.proposedFilename = val;
           nameInput.value = val;
-          if (idx === selectedSegIdx) {
-            els.viewerMeta.textContent = `${seg.proposedFilename} (Source PDF p.${seg.startPage}${seg.startPage === seg.endPage ? "" : "-" + seg.endPage})`;
+          if (idx === selectedSegIdx && !els.viewerSection.hidden) {
+            const totalSegPages = seg.endPage - seg.startPage + 1;
+            const rangeLabel = seg.startPage === seg.endPage ? `p.${seg.startPage}` : `p.${seg.startPage}-${seg.endPage}`;
+            els.viewerMeta.textContent = `${seg.proposedFilename} · ${totalSegPages} page${totalSegPages > 1 ? "s" : ""} (${rangeLabel})`;
           }
         } else {
           nameInput.value = seg.proposedFilename;
@@ -289,8 +304,8 @@
       btnView.type = "button";
       btnView.className = "btn btn-small";
       btnView.textContent = "View";
-      btnView.title = "Preview this split PDF below";
-      btnView.addEventListener("click", () => selectSegment(idx, true));
+      btnView.title = "Open scrollable PDF preview";
+      btnView.addEventListener("click", () => openSegmentPreview(idx));
       actWrap.appendChild(btnView);
 
       const btnDl = document.createElement("button");
@@ -314,10 +329,16 @@
           seg.hasConfirmedAutograph = next.hasConfirmedAutograph;
           segments.splice(idx + 1, 1);
           window.AutographSplitter.rebuildIndicesAndFilenames(segments, readOptions());
-          selectedSegIdx = idx;
-          currentViewPage = seg.startPage;
+          const wasOpen = !els.viewerSection.hidden;
+          if (wasOpen && (selectedSegIdx === idx || selectedSegIdx === idx + 1)) {
+            selectedSegIdx = idx;
+          } else if (wasOpen && selectedSegIdx > idx + 1) {
+            selectedSegIdx--;
+          }
           renderTable();
-          renderSelectedPage();
+          if (wasOpen && selectedSegIdx >= 0) {
+            renderAllSelectedPages();
+          }
           setStatus(`Merged rows — now ${segments.length} document(s).`);
         });
         actWrap.appendChild(btnMerge);
@@ -328,7 +349,6 @@
       els.previewBody.appendChild(tr);
     });
 
-    renderSelectedPage();
     updateControls();
   }
 
@@ -345,6 +365,7 @@
   async function runAnalysis() {
     if (!currentPdfBytes || busy) return;
     busy = true;
+    closePreviewPanel();
     updateControls();
     setStatus("Analyzing PDF pages locally...");
     try {
@@ -355,11 +376,9 @@
         setStatus(detail || `Analyzing page ${cur} / ${tot}...`);
       });
       currentAnalysis = res;
-      selectedSegIdx = res.segments.length ? 0 : -1;
-      currentViewPage = res.segments.length ? res.segments[0].startPage : 1;
       renderTable();
 
-      let msg = `FOUND ${res.segments.length} DOCUMENT(S) ACROSS ${res.totalPages} PAGE(S).`;
+      let msg = `FOUND ${res.segments.length} DOCUMENT(S) ACROSS ${res.totalPages} PAGE(S) — Click any row to preview its pages.`;
       if (res.ocrUsedPages && res.ocrUsedPages.length) {
         msg += ` LOCAL OCR APPLIED TO ${res.ocrUsedPages.length} SCANNED PAGE(S).`;
       } else if (res.ocrWarning) {
@@ -428,33 +447,19 @@
   });
 
   // Preview viewer controls
-  els.btnPrevPage.addEventListener("click", () => {
-    const seg = getSelectedSegment();
-    if (!seg || currentViewPage <= seg.startPage) return;
-    currentViewPage--;
-    renderSelectedPage();
-  });
-
-  els.btnNextPage.addEventListener("click", () => {
-    const seg = getSelectedSegment();
-    if (!seg || currentViewPage >= seg.endPage) return;
-    currentViewPage++;
-    renderSelectedPage();
-  });
-
   els.btnZoomIn.addEventListener("click", () => {
     zoomMode = zoomMode === "fit" ? 1.25 : Math.min(2.5, Number((zoomMode + 0.25).toFixed(2)));
-    renderSelectedPage();
+    renderAllSelectedPages();
   });
 
   els.btnZoomOut.addEventListener("click", () => {
     zoomMode = zoomMode === "fit" ? 0.85 : Math.max(0.5, Number((zoomMode - 0.25).toFixed(2)));
-    renderSelectedPage();
+    renderAllSelectedPages();
   });
 
   els.btnZoomFit.addEventListener("click", () => {
     zoomMode = "fit";
-    renderSelectedPage();
+    renderAllSelectedPages();
   });
 
   els.btnViewerDl.addEventListener("click", () => {
@@ -462,25 +467,13 @@
     if (seg) downloadSegment(seg);
   });
 
-  els.pdfStage.addEventListener("keydown", (e) => {
-    const seg = getSelectedSegment();
-    if (!seg) return;
-    if (e.key === "ArrowLeft" && currentViewPage > seg.startPage) {
-      e.preventDefault();
-      currentViewPage--;
-      renderSelectedPage();
-    } else if (e.key === "ArrowRight" && currentViewPage < seg.endPage) {
-      e.preventDefault();
-      currentViewPage++;
-      renderSelectedPage();
-    }
-  });
+  els.btnViewerClose.addEventListener("click", closePreviewPanel);
 
   let resizeTimer = null;
   window.addEventListener("resize", () => {
-    if (zoomMode !== "fit" || !getSelectedSegment()) return;
+    if (zoomMode !== "fit" || els.viewerSection.hidden || !getSelectedSegment()) return;
     clearTimeout(resizeTimer);
-    resizeTimer = setTimeout(() => renderSelectedPage(), 150);
+    resizeTimer = setTimeout(() => renderAllSelectedPages(), 180);
   });
 
   els.chkAuto.addEventListener("change", updateControls);
@@ -491,7 +484,7 @@
     currentFileName = "";
     currentPdfBytes = null;
     currentAnalysis = null;
-    selectedSegIdx = -1;
+    closePreviewPanel();
     if (currentPdfDoc) {
       try { await currentPdfDoc.destroy(); } catch (_) {}
       currentPdfDoc = null;
