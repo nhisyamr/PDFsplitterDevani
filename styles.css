@@ -417,6 +417,16 @@ tbody tr:hover th {
   background: var(--hover);
 }
 
+tbody tr.is-selected td,
+tbody tr.is-selected th {
+  background: var(--hover);
+  box-shadow: inset 0 2px 0 var(--ink), inset 0 -2px 0 var(--ink);
+}
+
+tbody tr:not(.empty-row) {
+  cursor: pointer;
+}
+
 .empty-row td {
   text-align: center;
   color: var(--muted);
@@ -500,6 +510,50 @@ tbody tr:hover th {
   .empty-row td::before {
     content: none;
   }
+}
+
+/* Inline PDF preview stage (plain Dino monochrome frame) */
+.page-counter {
+  font-size: 0.78rem;
+  color: var(--muted);
+  padding-inline: 0.35rem;
+  white-space: nowrap;
+}
+
+.pdf-stage {
+  background: var(--surface);
+  border: 2px solid var(--border);
+  padding: 1rem;
+  min-block-size: 220px;
+  max-block-size: min(760px, 78vh);
+  overflow: auto;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: flex-start;
+}
+
+.pdf-stage:focus-visible {
+  outline: 2px solid var(--ink);
+  outline-offset: 2px;
+}
+
+.viewer-empty {
+  color: var(--muted);
+  margin: auto;
+  font-size: 0.85rem;
+}
+
+.pdf-canvas {
+  display: block;
+  max-inline-size: 100%;
+  block-size: auto;
+  background: #ffffff;
+  border: 1px solid var(--ink);
+}
+
+.pdf-canvas.is-zoomed {
+  max-inline-size: none;
 }
 
 .dino-footer {

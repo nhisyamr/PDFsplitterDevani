@@ -1,0 +1,177 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="color-scheme" content="light dark">
+  <title>PDF Context Splitter — Offline</title>
+  <link rel="stylesheet" href="styles.css">
+</head>
+<body>
+  <main class="page">
+    <header class="dino-header">
+      <div class="dino-brand">
+        <!-- Minimalist monochrome pixel-art Dino sprite (Chrome offline aesthetic) -->
+        <svg class="dino-sprite" viewBox="0 0 22 24" width="44" height="48" shape-rendering="crispEdges" aria-hidden="true">
+          <rect x="11" y="0" width="9" height="2"/>
+          <rect x="10" y="2" width="12" height="6"/>
+          <rect x="13" y="3" width="2" height="2" class="dino-eye"/>
+          <rect x="10" y="8" width="6" height="2"/>
+          <rect x="10" y="10" width="10" height="2"/>
+          <rect x="8" y="10" width="4" height="6"/>
+          <rect x="4" y="12" width="12" height="6"/>
+          <rect x="0" y="10" width="2" height="6"/>
+          <rect x="2" y="13" width="2" height="5"/>
+          <rect x="16" y="13" width="2" height="2"/>
+          <rect x="5" y="18" width="8" height="2"/>
+          <rect x="5" y="20" width="2" height="4"/>
+          <rect x="7" y="22" width="2" height="2"/>
+          <rect x="11" y="20" width="2" height="4"/>
+          <rect x="13" y="22" width="2" height="2"/>
+        </svg>
+        <div>
+          <h1>PDF Context Splitter</h1>
+          <p class="subtitle">Offline 3-layer autograph splitter · Zero watermarks · Runs locally in your browser</p>
+        </div>
+      </div>
+      <div class="score-readout" aria-live="polite">
+        <span>DOCS</span>
+        <strong id="doc-counter">000</strong>
+      </div>
+    </header>
+
+    <hr class="horizon-line" aria-hidden="true">
+
+    <section class="panel" aria-labelledby="upload-heading">
+      <h2 id="upload-heading" class="section-title">1. Upload PDF</h2>
+      <div id="dropzone" class="dropzone" role="region" aria-label="PDF file drop zone">
+        <input id="file-input" type="file" accept="application/pdf,.pdf" class="sr-only">
+        <div class="dropzone-inner">
+          <p id="file-label" class="dropzone-text">Drop a multi-letter PDF here, or choose a file.</p>
+          <div class="toolbar">
+            <label for="file-input" class="btn btn-primary" role="button" tabindex="0">Upload PDF</label>
+            <button id="btn-clear" type="button" class="btn" disabled>Clear</button>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <section class="panel" aria-labelledby="options-heading">
+      <h2 id="options-heading" class="section-title">2. Detection &amp; Naming Rules</h2>
+      <div class="options-grid">
+        <label class="check-label">
+          <input id="chk-auto" type="checkbox" checked>
+          <span>Auto-detect signatory</span>
+        </label>
+
+        <div class="field">
+          <label for="txt-marker">Custom marker</label>
+          <input id="txt-marker" type="text" placeholder="e.g. Direktur Utama" disabled>
+        </div>
+
+        <div class="field">
+          <label for="sel-naming">Filename format</label>
+          <select id="sel-naming">
+            <option value="seq_headline" selected>01_Headline.pdf</option>
+            <option value="nomor_headline">Nomor_Headline.pdf</option>
+            <option value="seq_nomor_headline">01_Nomor_Headline.pdf</option>
+          </select>
+        </div>
+
+        <div class="field field-small">
+          <label for="num-words">Max words</label>
+          <input id="num-words" type="number" min="0" max="20" value="3">
+        </div>
+
+        <label class="check-label">
+          <input id="chk-ocr" type="checkbox" checked>
+          <span>Local OCR (scanned PDFs)</span>
+        </label>
+
+        <div class="field">
+          <label for="sel-ocr-lang">OCR language</label>
+          <select id="sel-ocr-lang">
+            <option value="ind+eng" selected>Indonesian + English</option>
+            <option value="ind">Indonesian only</option>
+            <option value="eng">English only</option>
+          </select>
+        </div>
+
+        <label class="check-label check-wide">
+          <input id="chk-strict" type="checkbox" checked>
+          <span>3-Layer prevention loops (margin mask, vertical gap/dx alignment, spillover &amp; next-page rollback)</span>
+        </label>
+      </div>
+    </section>
+
+    <section class="panel" aria-labelledby="preview-caption">
+      <div class="panel-head">
+        <h2 id="preview-caption" class="section-title">3. Split Preview</h2>
+        <div class="toolbar">
+          <button id="btn-reanalyze" type="button" class="btn" disabled>Re-analyze</button>
+          <button id="btn-download-zip" type="button" class="btn btn-primary" disabled>Download All (ZIP)</button>
+        </div>
+      </div>
+
+      <p id="status-line" class="status-line" role="status" aria-live="polite">
+        READY — Upload a PDF to analyze locally (nothing is sent to any server).
+      </p>
+
+      <div tabindex="0" role="region" aria-labelledby="preview-caption" class="table-wrapper">
+        <table id="preview-table">
+          <caption class="sr-only">Detected PDF split segments and editable output filenames</caption>
+          <thead>
+            <tr>
+              <th scope="col">#</th>
+              <th scope="col">Pages</th>
+              <th scope="col">Detected Headline</th>
+              <th scope="col">Output Filename</th>
+              <th scope="col">Autograph Signals</th>
+              <th scope="col">Actions</th>
+            </tr>
+          </thead>
+          <tbody id="preview-body">
+            <tr class="empty-row">
+              <td colspan="6">No PDF loaded yet.</td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+    </section>
+
+    <section id="viewer-section" class="panel" aria-labelledby="viewer-heading">
+      <div class="panel-head">
+        <div>
+          <h2 id="viewer-heading" class="section-title">4. PDF Preview</h2>
+          <p id="viewer-meta" class="subtitle">Select any split row above to preview its pages.</p>
+        </div>
+        <div class="toolbar">
+          <button id="btn-prev-page" type="button" class="btn btn-small" disabled aria-label="Previous page">&larr; Prev</button>
+          <span id="viewer-page-info" class="page-counter" aria-live="polite">0 / 0</span>
+          <button id="btn-next-page" type="button" class="btn btn-small" disabled aria-label="Next page">Next &rarr;</button>
+          <button id="btn-zoom-out" type="button" class="btn btn-small" disabled aria-label="Zoom out">-</button>
+          <button id="btn-zoom-fit" type="button" class="btn btn-small" disabled>Fit</button>
+          <button id="btn-zoom-in" type="button" class="btn btn-small" disabled aria-label="Zoom in">+</button>
+          <button id="btn-viewer-dl" type="button" class="btn btn-small btn-primary" disabled>Download PDF</button>
+        </div>
+      </div>
+
+      <div id="pdf-stage" class="pdf-stage" tabindex="0" role="region" aria-label="Selected PDF page preview">
+        <p id="viewer-empty" class="viewer-empty">No document selected.</p>
+        <canvas id="pdf-canvas" class="pdf-canvas" hidden></canvas>
+      </div>
+    </section>
+
+    <footer class="dino-footer">
+      <span>NO INTERNET REQUIRED · 100% CLIENT-SIDE · ZERO WATERMARKS</span>
+    </footer>
+  </main>
+
+  <script src="vendor/pdf.min.js"></script>
+  <script src="vendor/pdf-lib.min.js"></script>
+  <script src="vendor/fflate.min.js"></script>
+  <script src="vendor/ocr/tesseract.min.js"></script>
+  <script src="splitter-engine.js"></script>
+  <script src="app.js"></script>
+</body>
+</html>

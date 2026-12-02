@@ -2,7 +2,8 @@
 
 A plain, Chrome-offline-dinosaur-styled, **100% client-side offline web application** that splits a multi-letter PDF into separate PDF files wherever each document ends with a closing autograph (signature) section, and renames every output PDF using `<filenumber>_<headline>.pdf` (3 words max by default).
 
-- **100% Offline & Private** — All PDF parsing, layout geometry analysis, lossless PDF splitting, and ZIP bundling run locally inside your browser. No files ever leave your device.
+- **100% Offline & Private** — All PDF parsing, layout geometry analysis, local WebAssembly OCR for scanned PDFs, lossless PDF splitting, and ZIP bundling run locally inside your browser. No files ever leave your device.
+- **Built-in Local OCR (`Tesseract.js` WASM)** — Automatically detects scanned (image-only) pages with `< 20` characters of embedded text, renders them locally, extracts word coordinates using vendored Indonesian + English models (`ind.traineddata.gz` + `eng.traineddata.gz`), and runs the full 3-layer autograph algorithm seamlessly.
 - **Strictly Zero Watermarks** — Built on open-source `pdf.js`, `pdf-lib`, and `fflate`. Output PDFs contain zero watermarks, zero banners, and preserve original PDF metadata.
 - **Responsive Plain UI** — Monochrome `#f7f7f7` / `#535353` Chrome offline Dino aesthetic with automatic dark mode (`#202124` / `#acacac`), touch-friendly targets, sticky table headers on desktop, and stacked cards on mobile.
 
@@ -39,9 +40,11 @@ Running over `http://localhost` enables PDF.js Web Workers for faster multi-page
      - `Nomor_Headline.pdf`
      - `01_Nomor_Headline.pdf`
    - **Max words:** Maximum words kept from the extracted headline (default: `3`; set `0` for unlimited).
+   - **Local OCR (scanned PDFs)** *(default: ON)*: Automatically runs offline WebAssembly OCR on pages with no selectable text layer (`Indonesian + English`, `Indonesian only`, or `English only`).
    - **3-Layer prevention loops** *(default: ON)*: Enables full false-positive protection.
    - Click **Re-analyze** after changing rules.
-3. **Review & Fine-Tune Preview:**
+3. **Review, Preview & Fine-Tune:**
+   - Click any row (or its **`View`** button) to render and browse that split PDF's pages directly in the built-in **4. PDF Preview** panel (`← Prev` / `Next →`, keyboard arrow keys, `Zoom - / Fit / +`).
    - Edit any output filename directly in the **Output Filename** input box.
    - Click **`Merge ↓`** on any row to combine it with the next document and automatically renumber remaining files.
 4. **Export:**
@@ -81,12 +84,19 @@ web_app/
     ├── pdf.min.js          # PDF.js v3.11.174 (Apache-2.0)
     ├── pdf.worker.min.js   # PDF.js Web Worker
     ├── pdf-lib.min.js      # pdf-lib v1.17.1 (MIT, zero watermarks)
-    └── fflate.min.js       # fflate v0.8.2 (MIT, fast ZIP compression)
+    ├── fflate.min.js       # fflate v0.8.2 (MIT, fast ZIP compression)
+    └── ocr/                # Local offline Tesseract.js v5 WASM + tessdata
+        ├── tesseract.min.js
+        ├── worker.min.js
+        ├── tesseract-core-simd-lstm.wasm.js
+        ├── tesseract-core-lstm.wasm.js
+        ├── ind.traineddata.gz
+        └── eng.traineddata.gz
 ```
 
 ---
 
 ## Troubleshooting
 
-- **Scanned (Image-Only) PDFs:** If a PDF has no selectable text layer, the status bar warns how many pages have no text. Run OCR on the PDF beforehand (e.g., via OCRmyPDF or your scanner's searchable-PDF setting) so text coordinates are available.
+- **Scanned (Image-Only) PDFs & Local OCR:** Keep **Local OCR (scanned PDFs)** checked and launch the app via **`start_web_app.bat`** (`http://localhost:8765`). Modern browsers restrict WebAssembly workers over `file://`, so `http://localhost` is required when OCR runs on scanned pages (digital text PDFs still work over `file://` directly).
 - **Adjusting a Boundary Manually:** Use the **`Merge ↓`** button in the preview table to merge any over-split adjacent rows, or uncheck **Auto-detect signatory** and enter a specific **Custom marker** (e.g., `Direktur Utama`).

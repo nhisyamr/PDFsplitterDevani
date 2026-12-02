@@ -116,40 +116,7 @@
     });
   }
 
-  // Extract visual layout (lines + approximate image/stroke geometry via PDF.js)
-  async function extractPageLayout(pdfPage, pageNumber) {
-    const viewport = pdfPage.getViewport({ scale: 1.0 });
-    const w = viewport.width;
-    const h = viewport.height;
-    const textContent = await pdfPage.getTextContent();
-    const styles = textContent.styles || {};
-
-    const items = [];
-    for (const item of textContent.items || []) {
-      const str = String(item.str || "");
-      if (!str.trim()) continue;
-      const tr = item.transform || [1, 0, 0, 1, 0, 0];
-      const fontSize = Math.hypot(tr[0], tr[1]) || Math.abs(tr[3]) || 10;
-      const left = tr[4];
-      const baselinePdfY = tr[5];
-      const topY = h - (baselinePdfY + fontSize * 0.85);
-      const bottomY = h - (baselinePdfY - fontSize * 0.15);
-      const width = item.width > 0 ? item.width : str.length * fontSize * 0.5;
-      const fontStyle = styles[item.fontName] || {};
-      const fontFamily = `${item.fontName || ""} ${fontStyle.fontFamily || ""}`.toLowerCase();
-      const isBold = fontFamily.includes("bold") || fontFamily.includes("black") || fontFamily.includes("heavy");
-
-      items.push({
-        text: str,
-        left,
-        right: left + width,
-        topY,
-        bottomY,
-        fontSize,
-        isBold
-      });
-    }
-
+  function groupItemsIntoLines(items) {
     items.sort((a, b) => a.bottomY - b.bottomY || a.left - b.left);
 
     const rows = [];
@@ -193,6 +160,103 @@
     }
 
     lines.sort((a, b) => a.topY - b.topY || a.left - b.left);
+    return lines;
+  }
+
+  async function createLocalOcrWorker(ocrLang) {
+    if (!global.Tesseract || typeof global.Tesseract.createWorker !== "function") {
+      throw new Error("Local Tesseract.js library not loaded.");
+    }
+    if (global.location && global.location.protocol === "file:") {
+      throw new Error("Local WASM OCR requires http://localhost — launch via start_web_app.bat.");
+    }
+    const baseOcrUrl = new URL("vendor/ocr/", global.location.href).href;
+    return await global.Tesseract.createWorker(ocrLang || "ind+eng", 1, {
+      workerPath: baseOcrUrl + "worker.min.js",
+      corePath: baseOcrUrl,
+      langPath: baseOcrUrl,
+      workerBlobURL: false,
+      gzip: true
+    });
+  }
+
+  async function runLocalOcrOnPage(pdfPage, ocrWorker, renderScale = 2.0) {
+    const viewport = pdfPage.getViewport({ scale: renderScale });
+    const canvas = global.document.createElement("canvas");
+    canvas.width = Math.max(1, Math.ceil(viewport.width));
+    canvas.height = Math.max(1, Math.ceil(viewport.height));
+    const ctx = canvas.getContext("2d", { willReadFrequently: true });
+    ctx.fillStyle = "#ffffff";
+    ctx.fillRect(0, 0, canvas.width, canvas.height);
+
+    await pdfPage.render({ canvasContext: ctx, viewport }).promise;
+    const result = await ocrWorker.recognize(canvas);
+    const words = (result && result.data && result.data.words) || [];
+
+    const items = [];
+    for (const w of words) {
+      const txt = normalizeSpaces(w.text || "");
+      if (!txt) continue;
+      if (typeof w.confidence === "number" && w.confidence < 25) continue;
+      const bb = w.bbox;
+      if (!bb) continue;
+      const left = bb.x0 / renderScale;
+      const right = bb.x1 / renderScale;
+      const topY = bb.y0 / renderScale;
+      const bottomY = bb.y1 / renderScale;
+      const fontSize = Math.max(8, (bottomY - topY) * 0.85);
+      items.push({
+        text: txt,
+        left,
+        right,
+        topY,
+        bottomY,
+        fontSize,
+        isBold: false
+      });
+    }
+
+    // Release canvas backing memory immediately
+    canvas.width = 0;
+    canvas.height = 0;
+    return groupItemsIntoLines(items);
+  }
+
+  // Extract visual layout (lines + approximate image/stroke geometry via PDF.js)
+  async function extractPageLayout(pdfPage, pageNumber) {
+    const viewport = pdfPage.getViewport({ scale: 1.0 });
+    const w = viewport.width;
+    const h = viewport.height;
+    const textContent = await pdfPage.getTextContent();
+    const styles = textContent.styles || {};
+
+    const items = [];
+    for (const item of textContent.items || []) {
+      const str = String(item.str || "");
+      if (!str.trim()) continue;
+      const tr = item.transform || [1, 0, 0, 1, 0, 0];
+      const fontSize = Math.hypot(tr[0], tr[1]) || Math.abs(tr[3]) || 10;
+      const left = tr[4];
+      const baselinePdfY = tr[5];
+      const topY = h - (baselinePdfY + fontSize * 0.85);
+      const bottomY = h - (baselinePdfY - fontSize * 0.15);
+      const width = item.width > 0 ? item.width : str.length * fontSize * 0.5;
+      const fontStyle = styles[item.fontName] || {};
+      const fontFamily = `${item.fontName || ""} ${fontStyle.fontFamily || ""}`.toLowerCase();
+      const isBold = fontFamily.includes("bold") || fontFamily.includes("black") || fontFamily.includes("heavy");
+
+      items.push({
+        text: str,
+        left,
+        right: left + width,
+        topY,
+        bottomY,
+        fontSize,
+        isBold
+      });
+    }
+
+    const lines = groupItemsIntoLines(items);
 
     // Lightweight operator-list scan for embedded signature images & horizontal vector strokes
     const visualCues = [];
@@ -821,7 +885,15 @@
 
   async function analyzePdfBytes(uint8Array, options, onProgress) {
     const opts = Object.assign(
-      { autoDetectSignatory: true, endMarker: "", maxHeadlineWords: 3, namingFormat: "seq_headline", strictMultiSignal: true },
+      {
+        autoDetectSignatory: true,
+        endMarker: "",
+        maxHeadlineWords: 3,
+        namingFormat: "seq_headline",
+        strictMultiSignal: true,
+        enableLocalOcr: true,
+        ocrLang: "ind+eng"
+      },
       options || {}
     );
 
@@ -834,13 +906,45 @@
     const totalPages = pdf.numPages;
     const layouts = [];
     const pagesWithoutText = [];
+    const ocrUsedPages = [];
+    let ocrWarning = "";
+    let ocrWorker = null;
 
-    for (let p = 1; p <= totalPages; p++) {
-      const page = await pdf.getPage(p);
-      const layout = await extractPageLayout(page, p);
-      layouts.push(layout);
-      if (!layout.lines.length) pagesWithoutText.push(p);
-      if (onProgress) onProgress(p, totalPages);
+    try {
+      for (let p = 1; p <= totalPages; p++) {
+        const page = await pdf.getPage(p);
+        const layout = await extractPageLayout(page, p);
+        const charCount = layout.lines.reduce((acc, l) => acc + l.text.length, 0);
+
+        if (charCount < 20) {
+          pagesWithoutText.push(p);
+          if (opts.enableLocalOcr && !ocrWarning) {
+            try {
+              if (!ocrWorker) {
+                if (onProgress) onProgress(p, totalPages, "Loading local OCR engine...");
+                ocrWorker = await createLocalOcrWorker(opts.ocrLang);
+              }
+              if (onProgress) onProgress(p, totalPages, `Running local OCR on scanned page ${p} / ${totalPages}...`);
+              const ocrLines = await runLocalOcrOnPage(page, ocrWorker, 2.0);
+              if (ocrLines.length > 0) {
+                layout.lines = ocrLines;
+                ocrUsedPages.push(p);
+              }
+            } catch (ocrErr) {
+              ocrWarning = ocrErr && ocrErr.message ? ocrErr.message : String(ocrErr);
+            }
+          }
+        }
+
+        layouts.push(layout);
+        if (onProgress) onProgress(p, totalPages, `Analyzing page ${p} / ${totalPages}...`);
+      }
+    } finally {
+      if (ocrWorker) {
+        try {
+          await ocrWorker.terminate();
+        } catch (_) {}
+      }
     }
 
     maskRepeatingHeadersAndFooters(layouts);
@@ -887,7 +991,7 @@
     }
 
     rebuildIndicesAndFilenames(segments, opts);
-    return { totalPages, segments, pagesWithoutText };
+    return { totalPages, segments, pagesWithoutText, ocrUsedPages, ocrWarning };
   }
 
   async function extractSegmentPdfBytes(srcUint8Array, startPage, endPage) {
