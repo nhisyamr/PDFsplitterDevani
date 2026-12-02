@@ -30,6 +30,7 @@
   const LETTERHEAD_SKIP_RE = /^(?:pt\.?\s+|cv\.?\s+|jalan\s+|jl\.?\s+|telp\.?|telepon|fax\.?|email|e-mail|website|www\.|http|kode\s+pos|jakarta|bandung|surabaya|medan|semarang|yogyakarta|makassar|denpasar|nomor\s*:|no\.?\s*:|lampiran\s*:|lamp\.?\s*:|tanggal\s*:|kepada|yth\.?|di\s+tempat|hormat\s+kami|mengetahui|direktur\s+utama)/i;
 
   const SLASH_CODE_LIST_RE = /(?:[A-Za-z0-9]{1,8}\/){2,}[A-Za-z0-9]{1,8}/;
+  const REFERENCE_NUMBER_RE = /^[:\-\s]*(?:\d{1,6}\s*[/\-]\s*[A-Za-z0-9.\-/]+|\d+(?:[.\-/]\d+)*)$/;
   const PERIHAL_RE = /^(?:perihal|hal|subject)\s*[:-]\s*(.+)$/i;
   const NOMOR_RE = /^(?:nomor|no\.?)\s*[:-]\s*(.+)$/i;
   const TENTANG_RE = /^tentang\s*[:-]?\s*(.*)$/i;
@@ -346,7 +347,7 @@
       if (i > 0) {
         const prev = group[i - 1];
         const gap = g.left - prev.right;
-        if (gap > Math.max(1.2, g.fontSize * 0.14) && !text.endsWith(" ") && !g.text.startsWith(" ")) {
+        if (gap > Math.max(2.0, g.fontSize * 0.24) && !text.endsWith(" ") && !g.text.startsWith(" ")) {
           text += " ";
         }
       }
@@ -816,57 +817,109 @@
     return { confirmed: true, summary: signals.join(" + ") };
   }
 
+  function isUnusableHeadline(text) {
+    const t = String(text || "").replace(/^[:\-\s]+|[:\-\s]+$/g, "");
+    if (t.length < 3) return true;
+    if (REFERENCE_NUMBER_RE.test(t)) return true;
+    if (DATE_LOCATION_RE.test(t) && t.length <= 45) return true;
+    if (LETTERHEAD_SKIP_RE.test(t)) return true;
+    return false;
+  }
+
   function extractHeadlineAndNumber(firstPage) {
     let headline = "";
     let letterNumber = "";
     const lines = firstPage.lines.filter((l) => !l.isMaskedHeaderFooter);
     const texts = lines.map((l) => l.text);
 
+    // 1. Extract letter number (Nomor / No., or standalone reference code next to it)
     for (let i = 0; i < Math.min(25, texts.length); i++) {
       const m = NOMOR_RE.exec(texts[i]);
       if (m && m[1].trim()) {
         letterNumber = m[1].replace(/^[\s:-]+|[\s:-]+$/g, "");
         break;
       }
-    }
-
-    for (let i = 0; i < Math.min(30, texts.length); i++) {
-      const m = PERIHAL_RE.exec(texts[i]);
-      if (m) {
-        let cand = m[1].replace(/^[\s:-]+|[\s:-]+$/g, "");
-        if (!cand && i + 1 < texts.length) cand = texts[i + 1].trim();
-        if (cand) {
-          headline = cand;
+      if (/^(?:nomor|no\.?)$/i.test(texts[i]) && i + 1 < texts.length) {
+        const nextVal = texts[i + 1].replace(/^[\s:-]+|[\s:-]+$/g, "");
+        if (nextVal) {
+          letterNumber = nextVal;
           break;
         }
       }
     }
 
-    if (!headline) {
-      for (let i = 0; i < Math.min(20, texts.length); i++) {
-        if (TITLE_KEYWORDS_RE.test(texts[i])) {
-          headline = texts[i];
-          for (let j = i + 1; j < Math.min(i + 6, texts.length); j++) {
-            const tm = TENTANG_RE.exec(texts[j]);
-            if (tm) {
-              let about = tm[1].trim();
-              if (!about && j + 1 < texts.length) about = texts[j + 1].trim();
-              if (about) headline = `${headline} ${about}`;
-              break;
-            }
+    // 2. Priority 1: Formal document title at top of page (e.g. "SURAT PERNYATAAN KESANGGUPAN ...")
+    for (let i = 0; i < Math.min(20, lines.length); i++) {
+      const t = texts[i];
+      if (lines[i].topY > firstPage.height * 0.45) continue;
+      if (TITLE_KEYWORDS_RE.test(t)) {
+        headline = t;
+        for (let j = i + 1; j < Math.min(i + 6, texts.length); j++) {
+          const tm = TENTANG_RE.exec(texts[j]);
+          if (tm) {
+            let about = tm[1].trim();
+            if (!about && j + 1 < texts.length) about = texts[j + 1].trim();
+            if (about && !isUnusableHeadline(about)) headline = `${headline} ${about}`;
+            break;
           }
-          break;
+        }
+        break;
+      }
+    }
+
+    // 3. Priority 2: Prominent centered / ALL-CAPS heading in upper 35% of page
+    if (!headline) {
+      let bestTop = null;
+      let bestTopScore = -1;
+      for (const l of lines) {
+        if (l.topY > firstPage.height * 0.35) continue;
+        if (l.text.length < 5 || l.text.length > 100) continue;
+        if (isUnusableHeadline(l.text) || KEY_VALUE_RE.test(l.text)) continue;
+        const center = (l.left + l.right) / 2;
+        const isCentered = Math.abs(center - firstPage.width / 2) < firstPage.width * 0.16;
+        const allCaps = isMostlyUppercase(l.text);
+        if (isCentered && (allCaps || l.isBold || l.fontSize >= 12)) {
+          const sc = l.fontSize + (l.isBold ? 3 : 0) + (allCaps ? 3 : 0);
+          if (sc > bestTopScore) {
+            bestTopScore = sc;
+            bestTop = l;
+          }
+        }
+      }
+      if (bestTop) headline = bestTop.text;
+    }
+
+    // 4. Priority 3: Explicit Perihal / Hal / Subject line
+    if (!headline) {
+      for (let i = 0; i < Math.min(30, texts.length); i++) {
+        const m = PERIHAL_RE.exec(texts[i]);
+        if (m) {
+          let cand = m[1].replace(/^[\s:-]+|[\s:-]+$/g, "");
+          if ((!cand || isUnusableHeadline(cand)) && i + 1 < texts.length) {
+            cand = texts[i + 1].replace(/^[\s:-]+|[\s:-]+$/g, "");
+          }
+          if (cand && !isUnusableHeadline(cand)) {
+            headline = cand;
+            break;
+          }
+        } else if (/^(?:perihal|hal|subject)$/i.test(texts[i]) && i + 1 < texts.length) {
+          const cand = texts[i + 1].replace(/^[\s:-]+|[\s:-]+$/g, "");
+          if (cand && !isUnusableHeadline(cand)) {
+            headline = cand;
+            break;
+          }
         }
       }
     }
 
+    // 5. Priority 4: Largest/bold/centered non-letterhead, non-ref-number line in upper 60%
     if (!headline) {
       let best = null;
       let bestScore = -1;
       for (const l of lines) {
         if (l.text.length < 4 || l.text.length > 120) continue;
         if (l.topY > firstPage.height * 0.6) continue;
-        if (LETTERHEAD_SKIP_RE.test(l.text)) continue;
+        if (isUnusableHeadline(l.text)) continue;
         const center = (l.left + l.right) / 2;
         const isCentered = Math.abs(center - firstPage.width / 2) < firstPage.width * 0.14;
         const score = l.fontSize + (l.isBold ? 2.5 : 0) + (isCentered ? 1.5 : 0);
@@ -878,8 +931,10 @@
       if (best) headline = best.text;
     }
 
-    if (!headline && texts.length) headline = texts[0];
-    if (!headline) headline = "Untitled_Letter";
+    if (!headline) {
+      const fallback = texts.find((t) => !isUnusableHeadline(t));
+      headline = fallback || texts[0] || "Untitled_Letter";
+    }
     return { headline, letterNumber };
   }
 
